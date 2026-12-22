@@ -1,0 +1,10 @@
+# Render 部署配置：在 Render 后台选 New > Blueprint，连接这个仓库即可
+services:
+  - type: web
+    name: jigsaw-together
+    runtime: python
+    plan: free
+    region: singapore # 建好之后不能改；其他可选：oregon、ohio、virginia、frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /
