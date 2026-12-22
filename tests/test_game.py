@@ -127,6 +127,25 @@ class SnapTest(unittest.TestCase):
             self.assertTrue(p.done)
             self.assertEqual(placed, p.count)
 
+    def test_progress_counts_pieces_but_waits_for_the_last_join(self):
+        p = Puzzle(800, 200, 4, 2, 1, random.Random(7))
+        p.table = (-1e5, -1e5, 1e5, 1e5)
+        for i, g in p.groups.items():
+            g.x, g.y = 5000 + 1000 * i, 5000
+        self.assertEqual(p.progress, 0)
+        place(p, 0, 0, 0)  # 单独放对位置也算
+        self.assertEqual(p.progress, 1 / 8)
+        place(p, 3, 0, 0)
+        self.assertEqual(p.progress, 2 / 8)
+        for i in (4, 7):
+            place(p, i, 0, 0)
+        for i, x in ((1, 900), (2, 900), (5, 900), (6, 900)):
+            place(p, i, x, 0)
+        self.assertFalse(p._loose)
+        self.assertEqual((p.done, p.progress), (False, 0.99))  # 中间那块还在底板外面
+        place(p, 6, 0, 0)
+        self.assertEqual((p.done, p.progress), (True, 1))
+
     def test_each_piece_scores_once(self):
         p = make_sparse()
         self.assertEqual(place(p, 0, 900, 0).placed, 0)  # 只是挪了个地方

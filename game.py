@@ -102,8 +102,11 @@ class Puzzle:
 
     @property
     def progress(self) -> float:
-        """0~1。每合并一次前进一格，全部连成一组时为 1。"""
-        return (self.count - len(self.groups)) / (self.count - 1)
+        """0~1，按拼对的块数算，和排行榜的总和一致。
+
+        每片都有了着落、但还分成几大块时不算拼完，所以全部连成一组之前最多 0.99。
+        """
+        return 1.0 if self.done else min(1 - len(self._loose) / self.count, 0.99)
 
     def neighbors(self, piece: int):
         r, c = divmod(piece, self.cols)
