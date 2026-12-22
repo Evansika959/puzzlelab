@@ -312,7 +312,7 @@ function readName(id, fallback) {
 const table = new Table($('table'), {
   grab: (g) => game.net?.send('grab', { g }),
   move: (g, x, y) => game.net?.send('move', { g, x, y }),
-  drop: (g, x, y) => game.net?.send('drop', { g, x, y }),
+  drop: (g, x, y, reach) => game.net?.send('drop', { g, x, y, reach }),
   cursor: (x, y) => game.net?.send('cursor', { x, y }),
   insets: measureInsets,
 });
@@ -717,7 +717,7 @@ $('finish-close').addEventListener('click', () => {
 $('swap-close').addEventListener('click', () => $('swap').close());
 $('share-toggle').addEventListener('click', () => openShare($('share').hidden));
 $('table').addEventListener('pointerdown', () => {
-  if (game.onlineCount > 1) openShare(false);
+  openShare(false); // 开始拼了就别挡着碎片，要发链接再点「邀请」
 });
 addEventListener('popstate', () => location.reload());
 

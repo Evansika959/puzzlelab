@@ -19,7 +19,8 @@ MIN_SIDE_PIECES = 2
 MAX_SIDE_PIECES = 100
 MAX_PIECES = 1000  # 改动时同步 static/js/shapes.js 里的 LIMITS
 
-SNAP_RATIO = 0.22  # 吸附距离，相对于单片短边
+SNAP_RATIO = 0.22  # 默认吸附距离，相对于单片短边
+MAX_SNAP_RATIO = 0.5  # 客户端最多能放宽到这么多：再远就更靠近隔壁的位置了
 CELL_RATIO = 1.5  # 打散时每片占的格子大小（凸起最多各伸出约 0.25）
 TABLE_ASPECT = 1.6  # 桌面尽量接近常见屏幕比例
 
@@ -82,6 +83,7 @@ class Puzzle:
         self.seed = seed
         self.pw, self.ph = width / cols, height / rows
         self.snap = SNAP_RATIO * min(self.pw, self.ph)
+        self.max_snap = MAX_SNAP_RATIO * min(self.pw, self.ph)
         self.done = False
         self._z = 0
 
@@ -148,8 +150,15 @@ class Puzzle:
         g.x, g.y = self._clamp(g, x, y)
         return g
 
-    def drop(self, gid: int, x: float, y: float, player: int) -> Settle | None:
-        """放下一组：归位则锁定，挨着正确的邻居则合并。结果始终沿用 gid。"""
+    def drop(
+        self, gid: int, x: float, y: float, player: int, reach: float = 0
+    ) -> Settle | None:
+        """放下一组：归位则锁定，挨着正确的邻居则合并。结果始终沿用 gid。
+
+        reach 是这次的吸附距离。同样的手抖，桌面缩得越小在图上差得越远，
+        所以由客户端按屏幕上的大小换算，这里只限制范围。
+        """
+        reach = min(max(reach, self.snap), self.max_snap)
         g = self.move(gid, x, y, player)
         if g is None:
             return None
@@ -157,10 +166,10 @@ class Puzzle:
         result = Settle(g)
 
         while True:
-            if not g.locked and math.hypot(g.x, g.y) <= self.snap:
+            if not g.locked and math.hypot(g.x, g.y) <= reach:
                 g.x = g.y = 0.0
                 g.locked = result.locked_now = True
-            other = self._best_match(g)
+            other = self._best_match(g, reach)
             if other is None:
                 break
             if not g.locked:
@@ -182,14 +191,14 @@ class Puzzle:
 
     # ---------- 内部 ----------
 
-    def _best_match(self, g: Group) -> Group | None:
+    def _best_match(self, g: Group, reach: float) -> Group | None:
         """找一个能和 g 拼上的邻组。别人正拿着的不算，等对方放下时再判断。"""
         ids = {self._group_of[n] for p in g.pieces for n in self.neighbors(p)}
         ids.discard(g.id)
         candidates = [
             o
             for o in (self.groups[i] for i in ids)
-            if o.holder is None and math.hypot(o.x - g.x, o.y - g.y) <= self.snap
+            if o.holder is None and math.hypot(o.x - g.x, o.y - g.y) <= reach
         ]
         return max(candidates, key=lambda o: (o.locked, len(o.pieces)), default=None)
 

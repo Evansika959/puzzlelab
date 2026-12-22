@@ -174,6 +174,20 @@ class ServerTest(AsyncHTTPTestCase):
             self.assertEqual((s["group"]["x"], s["group"]["y"]), (900, 50))
 
     @gen_test
+    async def test_one_player_alone_snaps_with_a_wide_reach(self):
+        code = await self.new_room()
+        a = await self.join(code, "ann")
+        g = self.app.settings["lobby"].rooms[code].puzzle
+        off = 0.4 * min(g.pw, g.ph)
+        for reach, locked in ((None, False), (float("nan"), None), (1.2 * off, True)):
+            await self.say(a, "grab", g=0)
+            await self.say(a, "drop", g=0, x=off, y=0, **({} if reach is None else {"reach": reach}))
+            if locked is not None:
+                s = await self.recv(a, "settle")
+                self.assertEqual((s["locked"], s["group"]["locked"]), (locked, locked))
+        self.assertEqual((s["group"]["x"], s["group"]["y"], s["pieces"]), (0, 0, 1))
+
+    @gen_test
     async def test_grabbing_a_held_piece_is_denied(self):
         _, a, b = await self.pair()
         await self.say(a, "grab", g=3)

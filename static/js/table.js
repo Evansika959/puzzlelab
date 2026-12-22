@@ -4,6 +4,8 @@ import { TAB_REACH, makeCut, traceEdge } from './shapes.js';
 
 const MOVE_INTERVAL = 33; // 拖动时发送位置的间隔（毫秒）
 const CURSOR_INTERVAL = 50;
+// 吸附距离：至少是单片短边的 SNAP 倍，也至少是屏幕上这么多像素；服务端最多放宽到半片
+const SNAP = 0.45, SNAP_MOUSE = 18, SNAP_TOUCH = 26;
 const EASE_MS = 45; // 别人移动的碎片追上目标位置的时间常数
 const CAMERA_MS = 140;
 const FLASH_MS = 550;
@@ -82,7 +84,7 @@ class Atlas {
 }
 
 export class Table {
-  /** @param handlers { grab(id), move(id,x,y), drop(id,x,y), cursor(x,y), insets() } */
+  /** @param handlers { grab(id), move(id,x,y), drop(id,x,y,reach), cursor(x,y), insets() } */
   constructor(canvas, handlers) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -416,7 +418,7 @@ export class Table {
       } else if (this.pointers.size === 1) {
         const id = e.button === 0 ? this.hit(px, py, e.pointerType !== 'mouse') : undefined;
         if (id === undefined) this.pan = [px, py];
-        else if (id !== null) this.startDrag(id, px, py); // 对方正拿着的：不动，也不平移桌面
+        else if (id !== null) this.startDrag(id, px, py, e.pointerType !== 'mouse'); // 对方正拿着的：不动，也不平移桌面
       }
       this.updateCursorStyle();
     });
@@ -500,10 +502,10 @@ export class Table {
     };
   }
 
-  startDrag(id, px, py) {
+  startDrag(id, px, py, touch) {
     const g = this.groups.get(id);
     const [wx, wy] = this.toWorld(px, py);
-    this.drag = { id, dx: g.x - wx, dy: g.y - wy, px, py, sent: 0, moved: false };
+    this.drag = { id, dx: g.x - wx, dy: g.y - wy, px, py, sent: 0, moved: false, touch, from: [g.x, g.y] };
     g.holder = this.me; // 先在本地拿起来，服务端拒绝时再退回
     this.touch();
     this.handlers.grab(id);
@@ -527,11 +529,18 @@ export class Table {
 
   endDrag() {
     if (!this.drag) return;
-    const g = this.groups.get(this.drag.id);
+    const d = this.drag, g = this.groups.get(d.id);
     this.drag = null;
     g.holder = null;
     this.touch();
-    this.handlers.drop(g.id, g.x, g.y);
+    this.handlers.drop(g.id, g.x, g.y, this.reach(d, g));
+  }
+
+  /** 松手时离正确位置多近算对上（图片像素）。按屏幕上的手感算，缩小看全桌时也一样好对。 */
+  reach({ touch, from }, g) {
+    const { scale } = this.view;
+    if (Math.hypot(g.x - from[0], g.y - from[1]) * scale < 4) return 0; // 只是点了一下，没想拼
+    return Math.max(SNAP * this.cut.unit, (touch ? SNAP_TOUCH : SNAP_MOUSE) / scale);
   }
 
   /**

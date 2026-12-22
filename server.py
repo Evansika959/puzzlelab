@@ -428,7 +428,8 @@ class GameSocket(tornado.websocket.WebSocketHandler):
             if msg.get("v") != room.version:
                 return  # 换图之前发出的迟到消息
             x, y = float(msg.get("x", 0)), float(msg.get("y", 0))
-            if not (math.isfinite(x) and math.isfinite(y)):
+            reach = float(msg.get("reach", 0))
+            if not all(map(math.isfinite, (x, y, reach))):
                 return
             gid = int(msg.get("g", -1))
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
@@ -455,7 +456,7 @@ class GameSocket(tornado.websocket.WebSocketHandler):
                     {"t": "move", "g": gid, "x": round(g.x, 1), "y": round(g.y, 1)}, skip=player
                 )
         elif kind == "drop":
-            if settle := puzzle.drop(gid, x, y, player.id):
+            if settle := puzzle.drop(gid, x, y, player.id, reach):
                 room.finish_drop(settle, player)
 
     def on_close(self):

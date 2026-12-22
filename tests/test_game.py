@@ -1,3 +1,4 @@
+import math
 import random
 import unittest
 
@@ -19,9 +20,9 @@ def make_sparse():
     return p
 
 
-def place(p, gid, x, y, player=A):
+def place(p, gid, x, y, player=A, reach=0):
     assert p.grab(gid, player)
-    return p.drop(gid, x, y, player)
+    return p.drop(gid, x, y, player, reach)
 
 
 class ScatterTest(unittest.TestCase):
@@ -99,6 +100,32 @@ class SnapTest(unittest.TestCase):
         s = place(p, 5, 903, 98)
         self.assertEqual(s.placed, 5)
         self.assertEqual(s.group.pieces, {1, 4, 5, 6, 9})
+
+    def test_reach_widens_snapping_up_to_half_a_piece(self):
+        p = make_sparse()
+        unit = min(p.pw, p.ph)
+        self.assertFalse(place(p, 5, 0.4 * unit, 0).locked_now)  # 默认范围够不着
+        self.assertTrue(place(p, 5, 0.4 * unit, 0, reach=0.45 * unit).locked_now)
+        place(p, 10, 900, 0)
+        self.assertEqual(place(p, 11, 900, 0.4 * unit, reach=0.45 * unit).removed, [10])
+        # 要得再大也只给半片，放在隔壁的格子上绝不会被吸走
+        self.assertFalse(place(p, 0, 0.6 * unit, 0, reach=1e9).locked_now)
+        self.assertFalse(place(p, 0, p.pw, 0, reach=1e9).locked_now)
+        self.assertFalse(place(p, 0, 0, p.ph, reach=1e9).locked_now)
+
+    def test_sloppy_solo_player_can_finish(self):
+        for cols, rows in [(8, 6), (23, 17)]:
+            p = Puzzle(1600, 1200, cols, rows, 1, random.Random(4))
+            rng, placed = random.Random(5), 0
+            for i in rng.sample(range(p.count), p.count):
+                a, r = rng.uniform(0, 7), rng.uniform(0, 0.95) * p.max_snap
+                if p._group_of[i] in p.groups and not p.groups[p._group_of[i]].locked:
+                    gid = p._group_of[i]
+                    s = place(p, gid, r * math.cos(a), r * math.sin(a), reach=p.max_snap)
+                    self.assertTrue(s.group.locked)
+                    placed += s.placed
+            self.assertTrue(p.done)
+            self.assertEqual(placed, p.count)
 
     def test_each_piece_scores_once(self):
         p = make_sparse()
