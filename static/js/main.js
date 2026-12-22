@@ -179,13 +179,19 @@ const creator = {
   async pick(file) {
     if (!file) return;
     this.error('');
+    const turn = this.turn = (this.turn ?? 0) + 1;
+    markGallery(null);
     try {
-      this.picture = await prepareImage(file);
+      const picture = await prepareImage(await file);
+      if (turn !== this.turn) return; // 处理期间又选了别的图
+      this.picture = picture;
       this.seed = newSeed();
       if (this.target) this.setTotal(this.target); // 图片比例变了，重新算行列数
       this.hint('');
       this.render();
     } catch (e) {
+      if (turn !== this.turn) return;
+      markGallery(null);
       this.error(e.message);
     }
   },
@@ -227,6 +233,8 @@ const creator = {
   mount(parent, room) {
     this.room = room;
     this.picture = null;
+    this.turn = (this.turn ?? 0) + 1; // 还在处理的图作废
+    markGallery(null);
     $('file').value = '';
     parent.append($('creator'));
     $('create').textContent = room ? '换成这张' : '开房间';
@@ -236,6 +244,34 @@ const creator = {
     this.render();
   },
 };
+
+// ---------------------------------------------------------------- 图库
+
+function markGallery(chosen) {
+  for (const b of $('gallery').children) b.setAttribute('aria-pressed', b === chosen);
+}
+
+async function loadGallery() {
+  const { images } = await api('/api/gallery').catch(() => ({ images: [] })); // 没有图库也能自己上传
+  $('gallery').replaceChildren(...images.map(({ title, src }) => {
+    const button = el('button', { type: 'button' },
+      el('img', { src, alt: '', loading: 'lazy', draggable: false }), title);
+    button.setAttribute('aria-pressed', 'false');
+    button.onclick = () => {
+      $('file').value = ''; // 不然再选回刚才那个文件时不会触发 change
+      creator.pick(fetchImage(src));
+      markGallery(button);
+    };
+    return button;
+  }));
+  $('gallery').hidden = !images.length;
+}
+
+async function fetchImage(src) {
+  const res = await fetch(src).catch(() => null);
+  if (!res?.ok) throw new Error('这张图没加载出来，再点一次试试');
+  return res.blob();
+}
 
 /** 缩放并重新编码成 JPEG：统一格式、控制体积，顺带去掉照片里的定位等隐私信息。 */
 async function prepareImage(file) {
@@ -671,6 +707,7 @@ async function start() {
   const savedName = store.get('localStorage', 'name') ?? '';
   $('name').value = $('join-name').value = savedName;
   creator.mount($('home-creator'), null);
+  loadGallery();
 
   const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
   if (!code) return showScreen('home');

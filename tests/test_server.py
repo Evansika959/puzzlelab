@@ -1,4 +1,6 @@
 import json
+import tempfile
+from pathlib import Path
 from unittest import mock
 from urllib.parse import urlencode
 
@@ -15,7 +17,11 @@ PARAMS = {"w": 800, "h": 600, "cols": 4, "rows": 3, "seed": 7}
 
 class ServerTest(AsyncHTTPTestCase):
     def get_app(self):
-        self.app = make_app(max_players=2)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.gallery = Path(tmp.name) / "gallery"
+        (self.gallery / "local").mkdir(parents=True)
+        self.app = make_app(max_players=2, gallery_dir=self.gallery)
         return self.app
 
     # ---------- 辅助 ----------
@@ -68,6 +74,24 @@ class ServerTest(AsyncHTTPTestCase):
         js = self.fetch("/js/main.js")
         self.assertTrue(js.headers["Content-Type"].startswith("text/javascript"))
         self.assertEqual(self.fetch("/../server.py").code, 403)
+
+    def test_gallery_lists_pictures(self):
+        (self.gallery / "02 海底.jpg").write_bytes(JPEG)
+        (self.gallery / "01 小镇 #1.png").write_bytes(b"png")
+        (self.gallery / "local" / "我的.webp").write_bytes(b"webp")
+        (self.gallery / "notes.txt").write_text("secret")
+        (self.gallery.parent / "outside.jpg").write_bytes(JPEG)
+        images = json.loads(self.fetch("/api/gallery").body)["images"]
+        self.assertEqual([i["title"] for i in images], ["我的", "小镇 #1", "海底"])
+        for item in images:
+            self.assertEqual(self.fetch(item["src"]).code, 200, item)
+        self.assertEqual(self.fetch(images[2]["src"]).body, JPEG)
+        for path in ("notes.txt", "../outside.jpg", "%2e%2e/outside.jpg", "local", "none.jpg"):
+            self.assertIn(self.fetch("/gallery/" + path).code, (403, 404), path)
+
+    def test_missing_gallery_is_empty(self):
+        self.app.settings["gallery_dir"] = self.gallery / "nope"
+        self.assertEqual(json.loads(self.fetch("/api/gallery").body), {"images": []})
 
     @gen_test
     async def test_create_room_and_fetch_image(self):

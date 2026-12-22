@@ -63,6 +63,7 @@ body[data-screen="game"] { position: fixed; inset: 0; overflow: hidden; overscro
 .box {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 290px;
+  grid-template-rows: 1fr auto;
   background: var(--card);
   border-radius: 14px;
   box-shadow: var(--lift);
@@ -83,7 +84,7 @@ label.lid { cursor: pointer; }
 .lid canvas {
   display: block;
   max-width: 100%;
-  max-height: min(56vh, 520px);
+  max-height: min(44vh, 520px);
   border-radius: 3px;
   background: #eef1ec;
 }
@@ -113,7 +114,15 @@ label.lid { cursor: pointer; }
 .strip b { font-size: 38px; font-weight: 800; letter-spacing: -.02em; }
 .strip .grid { margin-left: auto; font-weight: 600; }
 
-.controls { display: flex; flex-direction: column; justify-content: center; gap: 22px; padding: 26px 24px; }
+/* 图库：横着滑的一排小图 */
+.gallery { display: flex; gap: 8px; padding: 12px 22px; background: #dfe5df; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: rgb(20 33 31 / .3) transparent; }
+.gallery button { flex: none; width: 104px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 13px; line-height: 1.3; text-align: center; }
+.gallery img { display: block; width: 104px; height: 70px; margin-bottom: 5px; object-fit: cover; border-radius: 6px; background: #c9d2ca; }
+.gallery button[aria-pressed="true"] { font-weight: 700; }
+.gallery button[aria-pressed="true"] img { outline: 3px solid var(--ink); outline-offset: -3px; }
+.gallery button:focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; border-radius: 6px; }
+
+.controls { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; justify-content: center; gap: 22px; padding: 26px 24px; }
 .controls h1 { font-size: 24px; line-height: 1.4; overflow-wrap: anywhere; }
 legend, .field { font-size: 14px; font-weight: 600; }
 legend { padding: 0; margin-bottom: 10px; }
@@ -285,7 +294,7 @@ dialog h2 { font-size: 22px; }
 #swap-warning { margin: 4px 0 0; color: var(--ink-soft); font-size: 15px; }
 #swap-body { margin-top: 14px; }
 dialog .box { box-shadow: none; border: 1.5px solid var(--line); }
-dialog .lid canvas { max-height: 42vh; }
+dialog .lid canvas { max-height: 38vh; }
 
 /* 手机上没有拖放，换成更贴切的说法 */
 .for-touch { display: none !important; }
@@ -297,7 +306,9 @@ dialog .lid canvas { max-height: 42vh; }
 @media (max-width: 760px) {
   :root { --edge: 8px; }
   .page { align-content: start; gap: 20px; padding: calc(24px + var(--sat)) calc(14px + var(--sar)) calc(24px + var(--sab)) calc(14px + var(--sal)); }
-  .box { grid-template-columns: minmax(0, 1fr); }
+  .box { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .controls { grid-area: auto; }
+  .gallery { padding: 12px 14px; }
   .lid { min-height: 220px; padding: 14px 14px 70px; }
   .lid canvas { max-height: 40vh; }
   .controls { gap: 18px; padding: 20px 16px; }

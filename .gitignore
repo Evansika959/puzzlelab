@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 .venv/
 .claude/
+# 自己电脑上的图，可能有版权或隐私，不进仓库
+gallery/local/

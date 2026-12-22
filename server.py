@@ -13,11 +13,13 @@ import json
 import math
 import mimetypes
 import os
+import re
 import secrets
 import socket
 import time
 import webbrowser
 from pathlib import Path
+from urllib.parse import quote
 
 import tornado.httpserver
 import tornado.ioloop
@@ -27,6 +29,8 @@ import tornado.websocket
 from game import Puzzle, PuzzleError, Settle
 
 STATIC_DIR = Path(__file__).parent / "static"
+GALLERY_DIR = Path(__file__).parent / "gallery"  # 其中 local/ 只在本机，不进仓库
+GALLERY_TYPES = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_ROOMS = 100
 MAX_TOTAL_IMAGE_BYTES = 200 * 1024 * 1024  # 所有房间的图加起来；免费云主机只有 512MB 内存
@@ -309,6 +313,26 @@ class ImageHandler(ApiHandler):
             self.finish(room.image)
 
 
+def list_gallery(root: Path) -> list[dict]:
+    """图库里的图，本机的排在前面。文件名就是标题，开头的数字只用来排序。"""
+    items = []
+    for folder in (root / "local", root):
+        if not folder.is_dir():
+            continue
+        for f in sorted(folder.iterdir()):
+            if f.is_file() and f.suffix.lower() in GALLERY_TYPES:
+                items.append({
+                    "title": re.sub(r"^\d+[\s._-]+", "", f.stem),
+                    "src": "/gallery/" + quote(f.relative_to(root).as_posix()),
+                })
+    return items
+
+
+class GalleryHandler(ApiHandler):
+    def get(self):
+        self.finish({"images": list_gallery(self.application.settings["gallery_dir"])})
+
+
 class InfoHandler(ApiHandler):
     """房主用 localhost 打开时，告诉页面朋友该用哪个地址。只回答本机。"""
 
@@ -327,6 +351,17 @@ class InfoHandler(ApiHandler):
 class StaticHandler(tornado.web.StaticFileHandler):
     def set_extra_headers(self, path):
         self.set_header("Cache-Control", "no-cache")
+        self.set_header("X-Content-Type-Options", "nosniff")
+
+
+class GalleryFileHandler(tornado.web.StaticFileHandler):
+    def validate_absolute_path(self, root, absolute_path):
+        if Path(absolute_path).suffix.lower() not in GALLERY_TYPES:
+            raise tornado.web.HTTPError(404)
+        return super().validate_absolute_path(root, absolute_path)
+
+    def set_extra_headers(self, path):
+        self.set_header("Cache-Control", "public, max-age=3600")
         self.set_header("X-Content-Type-Options", "nosniff")
 
 
@@ -472,12 +507,16 @@ def lan_addresses() -> list[tuple[str, str]]:
     return [(label, ip) for _, label, ip in sorted(result)]
 
 
-def make_app(max_players: int = 2, port: int = 0, bind_host: str = "") -> tornado.web.Application:
+def make_app(
+    max_players: int = 2, port: int = 0, bind_host: str = "", gallery_dir: Path = GALLERY_DIR
+) -> tornado.web.Application:
     code = r"([A-Za-z0-9]{5})"
     return tornado.web.Application(
         [
             (r"/ws", GameSocket),
             (r"/api/info", InfoHandler),
+            (r"/api/gallery", GalleryHandler),
+            (r"/gallery/(.*)", GalleryFileHandler, {"path": gallery_dir}),
             (r"/api/rooms", RoomsHandler),
             (rf"/api/rooms/{code}", RoomHandler),
             (rf"/api/rooms/{code}/image", ImageHandler),
@@ -485,6 +524,7 @@ def make_app(max_players: int = 2, port: int = 0, bind_host: str = "") -> tornad
             (r"/(.*)", StaticHandler, {"path": STATIC_DIR, "default_filename": "index.html"}),
         ],
         lobby=Lobby(max_players),
+        gallery_dir=gallery_dir,
         port=port,
         bind_host=bind_host,
         static_hash_cache=False,  # 否则改了前端文件，不重启服务就一直返回 304
