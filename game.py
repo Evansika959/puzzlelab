@@ -58,10 +58,7 @@ class Settle:
     removed: list[int] = field(default_factory=list)  # 被并入 group 的旧组 id
     locked_now: bool = False  # 这次放下让它固定到了底板上
     done: bool = False
-
-    @property
-    def joins(self) -> int:
-        return len(self.removed)
+    placed: int = 0  # 这次有几片是头一回拼对
 
 
 class Puzzle:
@@ -93,6 +90,7 @@ class Puzzle:
             i: Group(i, x, y, {i}) for i, (x, y) in enumerate(offsets)
         }
         self._group_of: list[int] = list(range(self.count))
+        self._loose = set(range(self.count))  # 还没拼对过的碎片，每片只计一次分
 
     # ---------- 查询 ----------
 
@@ -176,6 +174,10 @@ class Puzzle:
             g.x = g.y = 0.0
             g.locked = True
             self.done = result.done = True
+        if g.locked or len(g.pieces) > 1:
+            fresh = g.pieces & self._loose
+            self._loose -= fresh
+            result.placed = len(fresh)
         return result
 
     # ---------- 内部 ----------

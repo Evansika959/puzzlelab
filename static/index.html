@@ -21,7 +21,7 @@
 <main class="screen page" data-name="home">
   <header class="masthead">
     <h1>一块儿拼</h1>
-    <p>放一张自己的图，或者从图库挑一张，切成拼图，把链接发给朋友，两个人同时上手。</p>
+    <p>放一张自己的图，或者从图库挑一张，切成拼图，把链接发给朋友，最多 4 个人一起拼。</p>
   </header>
 
   <div id="home-creator">
@@ -116,7 +116,15 @@
       <span class="track"><span id="bar"></span></span>
       <span id="time">0:00</span>
     </div>
-    <ul class="players" id="players" aria-label="玩家"></ul>
+    <div class="crew">
+      <button type="button" class="chip" id="ranks-toggle" aria-expanded="true" aria-controls="ranks">
+        <span id="crew-dots"></span> <span class="muted" id="headcount"></span> <b>排行榜</b>
+      </button>
+      <div class="card" id="ranks" hidden>
+        <p class="muted">拼对块数</p>
+        <ol class="ranks" id="ranks-list"></ol>
+      </div>
+    </div>
   </div>
 
   <figure class="card" id="reference" hidden><img id="reference-img" alt="完整的原图"></figure>
@@ -132,7 +140,7 @@
   <section class="card" id="finish" aria-labelledby="finish-title" hidden>
     <h2 id="finish-title">拼好了！</h2>
     <p id="finish-summary"></p>
-    <ul id="finish-players"></ul>
+    <ol class="ranks" id="finish-players"></ol>
     <div class="row">
       <button type="button" class="primary" id="finish-again">再拼一张</button>
       <button type="button" class="plain" id="finish-close">欣赏一下</button>

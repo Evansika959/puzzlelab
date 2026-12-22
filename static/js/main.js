@@ -319,6 +319,7 @@ const table = new Table($('table'), {
 /**
  * 按钮、刘海和结算卡片占掉的边距。直接量它们的实际位置，
  * 这样横竖屏、刘海、iPad 分屏都由样式决定，这里不用分情况。
+ * 返回一种或几种让法，由牌桌挑能显示得最大的。
  */
 function measureInsets() {
   const gap = 12, W = $('table').clientWidth, H = $('table').clientHeight;
@@ -336,14 +337,21 @@ function measureInsets() {
     if (right < W * 0.6) inset.left = right + gap; // 横屏手机上卡片靠左
     else inset.bottom = H - card.offsetTop + gap;
   }
-  return inset;
+
+  if ($('ranks').hidden) return [inset];
+  // 排行榜可以从上面让开，也可以从它所在的那一侧让开
+  const ranks = $('ranks').getBoundingClientRect();
+  const beside = ranks.left + ranks.right > W
+    ? { right: Math.max(inset.right, W - ranks.left + gap) }
+    : { left: Math.max(inset.left, ranks.right + gap) };
+  return [{ ...inset, top: ranks.bottom + gap }, { ...inset, ...beside }];
 }
 
 const game = {
   net: null,
   code: '',
   me: null,
-  max: 2,
+  max: 4,
   players: [],
   loadId: 0,
 
@@ -360,6 +368,7 @@ const game = {
       return;
     }
     $('finish').hidden = true;
+    this.showRanks();
     let img;
     try {
       img = await loadImage(image);
@@ -393,7 +402,7 @@ const game = {
         this.me = table.me = msg.you;
         this.max = msg.max;
         this.setPlayers(msg.players);
-        if (this.onlineCount < this.max && !msg.puzzle.done) openShare(true);
+        if (this.onlineCount < 2 && !msg.puzzle.done) openShare(true);
         this.load(msg);
         break;
       case 'puzzle':
@@ -408,7 +417,7 @@ const game = {
         for (const p of msg.players) {
           if (p.id !== this.me && p.online && !before.has(p.id)) {
             toast(`${p.name} 加入了`);
-            if (this.onlineCount >= this.max) openShare(false);
+            openShare(false);
           }
         }
         for (const p of old) {
@@ -424,8 +433,8 @@ const game = {
       case 'settle': {
         table.onSettle(msg);
         const p = this.players.find((q) => q.id === msg.by);
-        if (p && p.joins !== msg.joins) {
-          p.joins = msg.joins;
+        if (p && p.pieces !== msg.pieces) {
+          p.pieces = msg.pieces;
           this.renderPlayers();
         }
         this.setProgress(msg.progress);
@@ -463,24 +472,45 @@ const game = {
   },
 
   setPlayers(players) {
+    const resized = players.length !== this.players.length;
     this.players = players;
     table.setPlayers(players);
     this.renderPlayers();
+    if (resized && !$('ranks').hidden) table.reframe(); // 排行榜变高变矮了
   },
 
   renderPlayers() {
-    const chips = this.players.map((p) => {
-      const chip = el('li', { className: p.online ? 'player' : 'player away' },
+    $('crew-dots').replaceChildren(...this.players.filter((p) => p.online).map((p) => {
+      const dot = el('span', { className: 'dot' });
+      dot.style.setProperty('--c', p.color);
+      return dot;
+    }));
+    $('headcount').textContent = `${this.onlineCount}/${this.max} 人`;
+    $('ranks-list').replaceChildren(...this.rankRows());
+  },
+
+  /** 按拼对的块数从多到少排，一样多的并列；还没拼对过的不排名次。 */
+  rankRows() {
+    const sorted = [...this.players].sort((a, b) => b.pieces - a.pieces || a.id - b.id);
+    return sorted.map((p) => {
+      const rank = p.pieces ? 1 + sorted.filter((q) => q.pieces > p.pieces).length : '–';
+      const row = el('li', { className: p.online ? '' : 'away' },
+        el('span', { className: rank === 1 ? 'rank first' : 'rank', textContent: rank }),
         el('span', { className: 'dot' }),
-        el('span', { className: 'who', textContent: p.id === this.me ? `${p.name}（你）` : p.name }),
-        el('b', { textContent: p.joins, title: '拼上的次数' }));
-      chip.style.setProperty('--c', p.color);
-      return chip;
+        el('span', { className: 'who', textContent: p.name }),
+        ...(p.id === this.me ? [el('span', { className: 'you', textContent: '你' })] : []),
+        el('b', { textContent: p.pieces }));
+      row.style.setProperty('--c', p.color);
+      return row;
     });
-    if (this.onlineCount < this.max) {
-      chips.push(el('li', { className: 'player empty' }, el('span', { className: 'who', textContent: '等人加入' })));
-    }
-    $('players').replaceChildren(...chips);
+  },
+
+  ranksOn: store.get('localStorage', 'ranks') !== 'off',
+
+  /** 结算卡片里已经有名次，那时先收起排行榜。 */
+  showRanks() {
+    $('ranks').hidden = !this.ranksOn || !$('finish').hidden;
+    $('ranks-toggle').setAttribute('aria-expanded', this.ranksOn);
   },
 
   setProgress(value) {
@@ -505,14 +535,10 @@ const game = {
   showFinish() {
     const { cols, rows } = table.puzzle;
     $('finish-summary').textContent = `${cols * rows} 片，用时 ${formatTime(this.clock.elapsed)}`;
-    $('finish-players').replaceChildren(...this.players.map((p) => {
-      const row = el('li', {}, el('span', { className: 'dot' }), el('span', { textContent: p.name }),
-        el('b', { textContent: `拼上 ${p.joins} 次` }));
-      row.style.setProperty('--c', p.color);
-      return row;
-    }));
+    $('finish-players').replaceChildren(...this.rankRows());
     openShare(false);
     $('finish').hidden = false;
+    this.showRanks();
     table.focusBoard(); // 别让卡片挡住拼好的图
   },
 };
@@ -676,14 +702,21 @@ const openSwap = () => {
 };
 $('tool-swap').addEventListener('click', openSwap);
 $('finish-again').addEventListener('click', openSwap);
+$('ranks-toggle').addEventListener('click', () => {
+  store.set('localStorage', 'ranks', game.ranksOn ? 'off' : 'on');
+  game.ranksOn = !game.ranksOn;
+  game.showRanks();
+  table.reframe();
+});
 $('finish-close').addEventListener('click', () => {
   $('finish').hidden = true;
+  game.showRanks();
   table.focusBoard();
 });
 $('swap-close').addEventListener('click', () => $('swap').close());
 $('share-toggle').addEventListener('click', () => openShare($('share').hidden));
 $('table').addEventListener('pointerdown', () => {
-  if (game.onlineCount >= game.max) openShare(false);
+  if (game.onlineCount > 1) openShare(false);
 });
 addEventListener('popstate', () => location.reload());
 

@@ -312,18 +312,24 @@ export class Table {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     if (this.puzzle) {
-      // 旋转屏幕后按原来的取景重新摆好；自己缩放过的只保持中心不动
-      if (this.framing === 'table' || !old) this.fit();
-      else if (this.framing === 'board') {
-        this.focusBoard();
-        this.view = this.viewTarget;
-        this.viewTarget = null;
-      } else {
+      if (!old) this.framing = 'table';
+      if (this.framing) this.reframe();
+      else { // 自己缩放过的只保持中心不动
         this.fitScale = this.viewFor(...this.puzzle.table).scale; // 缩放上下限跟着屏幕变
         this.view.x += (w - old.w) / 2;
         this.view.y += (h - old.h) / 2;
       }
       this.draw(performance.now()); // 改画布尺寸会清空内容，立即补画避免闪烁
+    }
+  }
+
+  /** 屏幕旋转、排行榜开合之后，按原来的取景重新摆好。自己缩放过的不去动它。 */
+  reframe() {
+    if (this.framing === 'table') this.fit();
+    else if (this.framing === 'board') {
+      this.focusBoard();
+      this.view = this.viewTarget;
+      this.viewTarget = null;
     }
   }
 
@@ -339,14 +345,16 @@ export class Table {
 
   /** 让一块矩形（拼图坐标）刚好放进屏幕上没被按钮挡住的区域。 */
   viewFor(x0, y0, x1, y1) {
-    const { top, right, bottom, left } = this.handlers.insets();
-    const w = Math.max(80, this.size.w - left - right), h = Math.max(80, this.size.h - top - bottom);
-    const scale = Math.min(w / (x1 - x0), h / (y1 - y0));
-    return {
-      scale,
-      x: left + w / 2 - ((x0 + x1) / 2) * scale,
-      y: top + h / 2 - ((y0 + y1) / 2) * scale,
-    };
+    const views = this.handlers.insets().map(({ top, right, bottom, left }) => {
+      const w = Math.max(80, this.size.w - left - right), h = Math.max(80, this.size.h - top - bottom);
+      const scale = Math.min(w / (x1 - x0), h / (y1 - y0));
+      return {
+        scale,
+        x: left + w / 2 - ((x0 + x1) / 2) * scale,
+        y: top + h / 2 - ((y0 + y1) / 2) * scale,
+      };
+    });
+    return views.reduce((a, b) => (b.scale > a.scale ? b : a)); // 哪种让法显得大就用哪种
   }
 
   /** 单片在屏幕上的大小（像素）。 */

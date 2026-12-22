@@ -170,7 +170,7 @@ class ServerTest(AsyncHTTPTestCase):
             s = await self.recv(ws, "settle")
             while s["group"]["id"] != 1:
                 s = await self.recv(ws, "settle")
-            self.assertEqual((s["removed"], s["by"], s["joins"]), ([0], b.id, 1))
+            self.assertEqual((s["removed"], s["by"], s["pieces"]), ([0], b.id, 2))
             self.assertEqual((s["group"]["x"], s["group"]["y"]), (900, 50))
 
     @gen_test
@@ -192,6 +192,28 @@ class ServerTest(AsyncHTTPTestCase):
         await self.recv(a, "players")
         c = await self.join(code, "cat")
         await self.recv(c, "welcome")
+
+    @gen_test
+    async def test_four_players_with_distinct_names_and_colors(self):
+        self.app.settings["lobby"].max_players = 4
+        code = await self.new_room()
+        sockets = []
+        for i in range(4):
+            query = urlencode({"room": code, "name": "朋友", "token": str(i) * 32})
+            ws = await websocket_connect(f"ws://127.0.0.1:{self.get_http_port()}/ws?{query}")
+            welcome = await self.recv(ws, "welcome")
+            sockets.append(ws)
+        self.assertEqual(welcome["max"], 4)
+        self.assertEqual([p["name"] for p in welcome["players"]], ["朋友", "朋友2", "朋友3", "朋友4"])
+        self.assertEqual(len({p["color"] for p in welcome["players"]}), 4)
+        fifth = await self.join(code, "eve")
+        self.assertEqual((await self.recv(fifth, "error"))["code"], "full")
+        # 重连后还是原来的名字
+        query = urlencode({"room": code, "name": "朋友", "token": "2" * 32})
+        again = await websocket_connect(f"ws://127.0.0.1:{self.get_http_port()}/ws?{query}")
+        welcome = await self.recv(again, "welcome")
+        me = next(p for p in welcome["players"] if p["id"] == welcome["you"])
+        self.assertEqual((me["id"], me["name"]), (3, "朋友3"))
 
     @gen_test
     async def test_leaving_releases_held_piece_and_returning_keeps_identity(self):

@@ -97,8 +97,15 @@ class SnapTest(unittest.TestCase):
         for i in (1, 4, 6, 9):
             place(p, i, 900, 100)
         s = place(p, 5, 903, 98)
-        self.assertEqual(s.joins, 4)
+        self.assertEqual(s.placed, 5)
         self.assertEqual(s.group.pieces, {1, 4, 5, 6, 9})
+
+    def test_each_piece_scores_once(self):
+        p = make_sparse()
+        self.assertEqual(place(p, 0, 900, 0).placed, 0)  # 只是挪了个地方
+        self.assertEqual(place(p, 1, 900, 0).placed, 2)
+        self.assertEqual(place(p, 5, 0, 0).placed, 1)  # 单片放对了底板位置
+        self.assertEqual(place(p, 1, 0, 0).placed, 0)  # 两片都算过了
 
     def test_locks_onto_the_board_and_stays(self):
         p = make_sparse()
@@ -121,13 +128,13 @@ class SnapTest(unittest.TestCase):
 
 
 class FinishTest(unittest.TestCase):
-    def check_finished(self, p, s, joins):
+    def check_finished(self, p, s, placed):
         self.assertTrue(s.done and p.done)
         self.assertEqual(len(p.groups), 1)
         self.assertEqual(s.group.pieces, set(range(p.count)))
         self.assertEqual((s.group.x, s.group.y, s.group.locked), (0, 0, True))
         self.assertEqual(p.progress, 1)
-        self.assertEqual(joins, p.count - 1)  # 两人的贡献加起来总是片数减一
+        self.assertEqual(placed, p.count)  # 每片只算一次，加起来正好是总片数
 
     def test_finish_on_and_off_the_board(self):
         for base in (0, 900):
@@ -136,11 +143,11 @@ class FinishTest(unittest.TestCase):
                 p = make_sparse()
                 order = list(range(p.count))
                 rng.shuffle(order)
-                joins, last = 0, 0
+                placed, last = 0, 0
                 for n, i in enumerate(order):
                     j = lambda: rng.uniform(-0.3, 0.3) * p.snap
                     s = place(p, i, base + j(), j(), player=A if n % 2 else B)
-                    joins += s.joins
+                    placed += s.placed
                     self.assertGreaterEqual(p.progress, last)
                     last = p.progress
                 if not s.done:
@@ -151,8 +158,8 @@ class FinishTest(unittest.TestCase):
                         gid = min(p.groups.values(), key=lambda g: len(g.pieces)).id
                         big = max(p.groups.values(), key=lambda g: len(g.pieces))
                         s = place(p, gid, big.x, big.y)
-                        joins += s.joins
-                self.check_finished(p, s, joins)
+                        placed += s.placed
+                self.check_finished(p, s, placed)
 
 
 if __name__ == "__main__":

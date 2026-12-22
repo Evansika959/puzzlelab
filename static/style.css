@@ -224,7 +224,7 @@ legend { padding: 0; margin-bottom: 10px; }
 .top { inset: calc(var(--edge) + var(--sat)) calc(var(--edge) + var(--sar)) auto calc(var(--edge) + var(--sal)); display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 10px; }
 .corner { position: relative; justify-self: start; pointer-events: none !important; }
 
-.chip, .player {
+.chip {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -245,12 +245,22 @@ legend { padding: 0; margin-bottom: 10px; }
 #bar { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform .3s; }
 #percent { min-width: 2.6em; text-align: right; }
 
-.players { display: flex; flex-wrap: wrap; justify-self: end; justify-content: flex-end; gap: 8px; }
+.crew { position: relative; justify-self: end; }
+#crew-dots { display: flex; gap: 4px; }
+#ranks-toggle b::after { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#ranks-toggle[aria-expanded="true"] b::after { margin-bottom: -1px; transform: rotate(225deg); }
 .dot { flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--c); box-shadow: inset 0 0 0 1.5px rgb(0 0 0 / .3); }
-.who { overflow: hidden; text-overflow: ellipsis; max-width: 9em; }
-.player.away { background: #b9c5be; color: #43524d; box-shadow: none; }
-.player.away .dot { opacity: .5; }
-.player.empty { background: rgb(20 33 31 / .55); box-shadow: none; border: 1.5px dashed rgb(255 255 255 / .5); color: #e3ede9; }
+.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ranks { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.ranks li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ranks b { margin-left: auto; padding-left: 6px; font-variant-numeric: tabular-nums; }
+.ranks .away { opacity: .55; }
+.rank { flex: none; width: 20px; height: 20px; border-radius: 5px; font-size: 13px; font-weight: 700; line-height: 20px; text-align: center; color: var(--ink-soft); }
+.rank.first { background: var(--yellow); color: var(--ink); }
+.you { flex: none; font-size: 12px; color: var(--ink-soft); }
+#ranks { position: absolute; top: 48px; right: 0; width: 196px; padding: 10px 14px 12px 10px; font-size: 15px; pointer-events: none; }
+#ranks p { margin: 0 0 6px 2px; font-size: 12px; }
 
 .card { background: var(--card); border-radius: 12px; box-shadow: var(--lift); }
 
@@ -274,9 +284,7 @@ legend { padding: 0; margin-bottom: 10px; }
 #finish { position: fixed; left: 0; right: 0; margin-inline: auto; bottom: calc(var(--edge) + 58px + var(--sab)); width: min(400px, calc(100vw - 24px)); padding: 22px 24px; animation: rise .35s ease-out; }
 #finish h2 { font-size: 28px; font-weight: 800; }
 #finish p { margin-top: 4px; }
-#finish ul { margin: 14px 0 18px; display: grid; gap: 8px; }
-#finish li { display: flex; align-items: center; gap: 8px; }
-#finish li b { margin-left: auto; }
+#finish .ranks { margin: 14px 0 18px; }
 .row { display: flex; align-items: center; gap: 8px; }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
 
@@ -315,10 +323,13 @@ dialog .lid canvas { max-height: 38vh; }
   .counts { grid-template-columns: repeat(6, 1fr); gap: 6px; }
 
   .top { gap: 6px; grid-template-columns: auto 1fr; }
-  .chip, .player { height: 36px; padding: 0 10px; font-size: 13px; gap: 6px; }
+  .chip { height: 36px; padding: 0 10px; font-size: 13px; gap: 6px; }
   .progress { justify-self: end; }
   .track { width: 56px; }
-  .players { grid-column: 1 / -1; justify-self: start; justify-content: flex-start; gap: 6px; }
+  .crew { grid-column: 1 / -1; }
+  #ranks { top: 42px; width: 172px; padding: 8px 12px 10px 8px; font-size: 13px; }
+  #ranks .ranks { gap: 4px; }
+  body:has(#ranks:not([hidden])) #toast { top: auto; bottom: calc(var(--edge) + 58px + var(--sab)); }
   #share { top: 42px; }
   .tools button { padding: 0 11px; font-size: 14px; }
   .banner { top: calc(94px + var(--sat)); }
@@ -335,9 +346,10 @@ dialog .lid canvas { max-height: 38vh; }
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
   :root { --edge: 8px; }
   .top { grid-template-columns: 1fr auto 1fr; }
-  .chip, .player { height: 36px; padding: 0 10px; font-size: 13px; gap: 6px; }
-  .players { grid-column: auto; justify-self: end; justify-content: flex-end; flex-wrap: nowrap; }
-  .who { max-width: 5em; }
+  .chip { height: 36px; padding: 0 10px; font-size: 13px; gap: 6px; }
+  .crew { grid-column: auto; }
+  #ranks { position: fixed; top: calc(var(--edge) + 44px + var(--sat)); left: calc(var(--edge) + var(--sal)); right: auto; width: 150px; padding: 8px 10px 9px 8px; font-size: 13px; }
+  #ranks .ranks { gap: 4px; }
   #share { top: 42px; }
   .tools { inset: auto calc(var(--edge) + var(--sar)) calc(var(--edge) + var(--sab)) auto; flex-direction: column; }
   .tools button { height: 38px; padding: 0 10px; font-size: 14px; }
@@ -345,7 +357,7 @@ dialog .lid canvas { max-height: 38vh; }
   #reference img { max-height: 55vh; }
   #finish { left: calc(var(--edge) + var(--sal)); right: auto; margin: 0; bottom: calc(var(--edge) + var(--sab)); width: 270px; padding: 14px 18px; }
   #finish h2 { font-size: 22px; }
-  #finish ul { margin: 10px 0 12px; }
+  #finish .ranks { margin: 8px 0 10px; gap: 4px; }
   #finish .primary { padding: 10px 16px; font-size: 16px; }
   .banner, #toast { top: calc(52px + var(--sat)); }
 }

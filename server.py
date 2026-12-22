@@ -1,7 +1,7 @@
 """一块儿拼：多人实时拼图服务端。
 
     python server.py                 启动，局域网内可访问
-    python server.py --max-players 4 放开到 4 人
+    python server.py --max-players 2 每个房间最多 2 人
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ GALLERY_DIR = Path(__file__).parent / "gallery"  # 其中 local/ 只在本机，
 GALLERY_TYPES = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_ROOMS = 100
+MAX_PLAYERS = 4  # 每个房间
 MAX_TOTAL_IMAGE_BYTES = 200 * 1024 * 1024  # 所有房间的图加起来；免费云主机只有 512MB 内存
 ROOM_TTL = 24 * 3600  # 没人在线超过这么久就清掉
 BUSY = "现在开着的房间太多了，过一会儿再试"
@@ -50,7 +51,7 @@ class Player:
         self.id = pid  # 公开编号；浏览器里的 token 不会发给别人
         self.name = name
         self.color = color
-        self.joins = 0
+        self.pieces = 0  # 拼对的块数
         self.conn: GameSocket | None = None
 
     def to_json(self) -> dict:
@@ -58,7 +59,7 @@ class Player:
             "id": self.id,
             "name": self.name,
             "color": self.color,
-            "joins": self.joins,
+            "pieces": self.pieces,
             "online": self.conn is not None,
         }
 
@@ -79,7 +80,7 @@ class Room:
         self.puzzle, self.image, self.mime = puzzle, image, mime
         self.version += 1
         for p in self.players.values():
-            p.joins = 0
+            p.pieces = 0
         self._elapsed = 0.0
         self._running_since = None
         self.update_clock()
@@ -115,7 +116,7 @@ class Room:
 
     def players_json(self) -> list[dict]:
         # 离线且没有贡献的人不必一直挂在列表里
-        return [p.to_json() for p in self.players.values() if p.conn or p.joins]
+        return [p.to_json() for p in self.players.values() if p.conn or p.pieces]
 
     def is_full_for(self, token: str) -> bool:
         others = [p for t, p in self.players.items() if p.conn and t != token]
@@ -132,8 +133,16 @@ class Room:
             )
             next_id = max((p.id for p in self.players.values()), default=0) + 1
             player = self.players[token] = Player(next_id, name, color)
-        player.name = name
+        player.name = self._unique_name(name, player)
         return player
+
+    def _unique_name(self, name: str, player: Player) -> str:
+        """重名就编号，不然排行榜上分不清谁是谁。"""
+        taken = {p.name for p in self.players.values() if p is not player and (p.conn or p.pieces)}
+        unique, n = name, 2
+        while unique in taken:
+            unique, n = f"{name}{n}", n + 1
+        return unique
 
     def broadcast(self, msg: dict, skip: Player | None = None) -> None:
         text = json.dumps(msg, ensure_ascii=False, separators=(",", ":"))
@@ -147,7 +156,7 @@ class Room:
     # ---------- 放下 ----------
 
     def finish_drop(self, settle: Settle, player: Player) -> None:
-        player.joins += settle.joins
+        player.pieces += settle.placed
         self.update_clock()
         self.broadcast(
             {
@@ -156,7 +165,7 @@ class Room:
                 "group": settle.group.to_json(),
                 "removed": settle.removed,
                 "locked": settle.locked_now,
-                "joins": player.joins,
+                "pieces": player.pieces,
                 "progress": self.puzzle.progress,
                 "done": settle.done,
                 "elapsed": self.elapsed,
@@ -170,7 +179,7 @@ class Room:
 
 
 class Lobby:
-    def __init__(self, max_players: int = 2):
+    def __init__(self, max_players: int = MAX_PLAYERS):
         self.max_players = max_players
         self.rooms: dict[str, Room] = {}
 
@@ -508,7 +517,7 @@ def lan_addresses() -> list[tuple[str, str]]:
 
 
 def make_app(
-    max_players: int = 2, port: int = 0, bind_host: str = "", gallery_dir: Path = GALLERY_DIR
+    max_players: int = MAX_PLAYERS, port: int = 0, bind_host: str = "", gallery_dir: Path = GALLERY_DIR
 ) -> tornado.web.Application:
     code = r"([A-Za-z0-9]{5})"
     return tornado.web.Application(
@@ -539,7 +548,8 @@ async def main() -> None:
     ap.add_argument("--host", default="0.0.0.0", help="监听地址；127.0.0.1 表示只允许本机")
     # 云平台（Render 等）用环境变量 PORT 指定端口
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
-    ap.add_argument("--max-players", type=int, default=2, help="每个房间最多几人（默认 2）")
+    ap.add_argument("--max-players", type=int, default=MAX_PLAYERS,
+                    help=f"每个房间最多几人（默认 {MAX_PLAYERS}）")
     ap.add_argument("--open", action="store_true", help="启动后自动打开浏览器")
     args = ap.parse_args()
 
