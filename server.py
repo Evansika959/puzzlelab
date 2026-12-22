@@ -1,4 +1,4 @@
-"""一块儿拼：多人实时拼图服务端。
+"""就差你一片：多人实时拼图服务端。
 
     python server.py                 启动，局域网内可访问
     python server.py --max-players 2 每个房间最多 2 人

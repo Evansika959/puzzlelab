@@ -1,6 +1,7 @@
 import { LIMITS, chooseGrid, makeCut } from './shapes.js';
 import { Connection } from './net.js';
 import { Table } from './table.js';
+import { Intro } from './intro.js';
 
 const $ = (id) => document.getElementById(id);
 const MIN_LONG_SIDE = 1200; // 太小的图放大一些，碎片边缘才清晰
@@ -592,7 +593,7 @@ async function renderShare(code) {
     if (navigator.share && !isLocal) {
       // 手机上直接调出系统的分享面板，发微信、短信都行
       const send = el('button', { type: 'button', textContent: '发送' });
-      send.onclick = () => navigator.share({ title: '一块儿拼', text: '来一起拼图', url }).catch(() => {});
+      send.onclick = () => navigator.share({ title: '就差你一片', text: '拼图就差你一片了，快来', url }).catch(() => {});
       button.before(send);
     }
     return item;
@@ -736,6 +737,25 @@ document.addEventListener('gesturestart', (e) => {
 
 // ---------------------------------------------------------------- 入口
 
+function openIntro() {
+  showScreen('intro');
+  const bar = document.querySelector('meta[name="theme-color"]'), felt = bar.content;
+  bar.content = '#0e272c'; // 手机状态栏跟着夜空变深
+  const intro = new Intro({
+    root: $('intro'),
+    board: $('intro-board'),
+    piece: $('intro-piece'),
+    onSnap: () => sound.snap(),
+    onReveal: () => {
+      bar.content = felt;
+      showScreen('home');
+      $('home').focus({ preventScroll: true });
+    },
+  });
+  $('intro-start').addEventListener('click', () => intro.place());
+  intro.open();
+}
+
 async function start() {
   const savedName = store.get('localStorage', 'name') ?? '';
   $('name').value = $('join-name').value = savedName;
@@ -743,7 +763,7 @@ async function start() {
   loadGallery();
 
   const code = new URLSearchParams(location.search).get('room')?.toUpperCase();
-  if (!code) return showScreen('home');
+  if (!code) return openIntro();
 
   const seat = store.get('sessionStorage', `seat:${code}`);
   if (seat !== null) return enterRoom(code, seat); // 刷新页面，直接回到座位

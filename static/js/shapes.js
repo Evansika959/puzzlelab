@@ -1,7 +1,7 @@
 // 拼图的切割形状。所有人用同一个 seed 算出完全相同的切线，所以不需要传输形状。
 
 /** 可复现的伪随机数。 */
-function mulberry32(seed) {
+export function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) | 0;

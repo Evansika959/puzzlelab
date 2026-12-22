@@ -70,7 +70,7 @@ class ServerTest(AsyncHTTPTestCase):
     # ---------- HTTP ----------
 
     def test_page_and_modules_are_served(self):
-        self.assertIn("一块儿拼", self.fetch("/").body.decode())
+        self.assertIn("就差你一片", self.fetch("/").body.decode())
         js = self.fetch("/js/main.js")
         self.assertTrue(js.headers["Content-Type"].startswith("text/javascript"))
         self.assertEqual(self.fetch("/../server.py").code, 403)
