@@ -61,7 +61,13 @@ class Atlas {
         return half;
       }));
     }
+    this.scratch.canvas.width = 0;
     this.pages = this.scratch = null;
+  }
+
+  /** iOS 的画布总内存有限，又不会及时回收，换图时要主动释放。 */
+  release() {
+    for (const canvas of this.levels.flat()) canvas.width = canvas.height = 0;
   }
 
   /** @param shrink 屏幕像素 / 图集像素，决定用哪一档 */
@@ -76,7 +82,7 @@ class Atlas {
 }
 
 export class Table {
-  /** @param handlers { grab(id), move(id,x,y), drop(id,x,y), cursor(x,y) } */
+  /** @param handlers { grab(id), move(id,x,y), drop(id,x,y), cursor(x,y), insets() } */
   constructor(canvas, handlers) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -112,6 +118,8 @@ export class Table {
     this.shadowMargin = this.margin * 1.5;
     this.shadowScale = Math.min(1, 40 / this.cut.unit);
 
+    this.sprites?.release();
+    this.shadows?.release();
     const count = puzzle.cols * puzzle.rows;
     const cell = (margin, k) => [(this.cut.pw + 2 * margin) * k, (this.cut.ph + 2 * margin) * k];
     this.sprites = new Atlas(...cell(this.margin, 1), count);
@@ -304,8 +312,14 @@ export class Table {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     if (this.puzzle) {
-      if (this.autoFit || !old) this.fit();
-      else {
+      // 旋转屏幕后按原来的取景重新摆好；自己缩放过的只保持中心不动
+      if (this.framing === 'table' || !old) this.fit();
+      else if (this.framing === 'board') {
+        this.focusBoard();
+        this.view = this.viewTarget;
+        this.viewTarget = null;
+      } else {
+        this.fitScale = this.viewFor(...this.puzzle.table).scale; // 缩放上下限跟着屏幕变
         this.view.x += (w - old.w) / 2;
         this.view.y += (h - old.h) / 2;
       }
@@ -316,31 +330,34 @@ export class Table {
   /** 让整张桌子刚好放进屏幕。 */
   fit() {
     if (!this.size || !this.puzzle) return;
-    const [x0, y0, x1, y1] = this.puzzle.table;
-    const { w, h } = this.size;
-    const top = 64, bottom = 68, side = 10;
-    const scale = Math.min((w - 2 * side) / (x1 - x0), (h - top - bottom) / (y1 - y0));
-    this.fitScale = scale;
-    this.view = {
-      scale,
-      x: w / 2 - ((x0 + x1) / 2) * scale,
-      y: top + (h - top - bottom) / 2 - ((y0 + y1) / 2) * scale,
-    };
-    this.autoFit = true;
+    this.view = this.viewFor(...this.puzzle.table);
+    this.fitScale = this.view.scale;
+    this.framing = 'table';
     this.viewTarget = null;
     this.invalidate();
   }
 
-  /** 镜头平滑移到底板上，让整幅图完整可见，屏幕底部留出 bottom 像素。 */
-  focusBoard(bottom) {
-    const { w, h } = this.size, { w: bw, h: bh } = this.puzzle, top = 76;
-    const scale = Math.min((w - 40) / bw, Math.max(80, h - top - bottom) / bh);
-    this.viewTarget = {
+  /** 让一块矩形（拼图坐标）刚好放进屏幕上没被按钮挡住的区域。 */
+  viewFor(x0, y0, x1, y1) {
+    const { top, right, bottom, left } = this.handlers.insets();
+    const w = Math.max(80, this.size.w - left - right), h = Math.max(80, this.size.h - top - bottom);
+    const scale = Math.min(w / (x1 - x0), h / (y1 - y0));
+    return {
       scale,
-      x: w / 2 - (bw / 2) * scale,
-      y: top + (h - top - bottom) / 2 - (bh / 2) * scale,
+      x: left + w / 2 - ((x0 + x1) / 2) * scale,
+      y: top + h / 2 - ((y0 + y1) / 2) * scale,
     };
-    this.autoFit = false;
+  }
+
+  /** 单片在屏幕上的大小（像素）。 */
+  get pieceSize() {
+    return this.cut.unit * this.view.scale;
+  }
+
+  /** 镜头平滑移到底板上，让整幅图完整可见。 */
+  focusBoard() {
+    this.viewTarget = this.viewFor(0, 0, this.puzzle.w, this.puzzle.h);
+    this.framing = 'board';
     this.invalidate();
   }
 
@@ -351,7 +368,7 @@ export class Table {
     v.x = px - ((px - v.x) * scale) / v.scale;
     v.y = py - ((py - v.y) * scale) / v.scale;
     v.scale = scale;
-    this.autoFit = false;
+    this.framing = null;
     this.invalidate();
   }
 
@@ -359,7 +376,7 @@ export class Table {
     this.viewTarget = null;
     this.view.x += dx;
     this.view.y += dy;
-    this.autoFit = false;
+    this.framing = null;
     this.invalidate();
   }
 
@@ -380,6 +397,7 @@ export class Table {
     cv.addEventListener('pointerdown', (e) => {
       if (!this.puzzle) return;
       const [px, py] = at(e);
+      if (e.isPrimary) this.letGo(); // 系统手势有时会吞掉抬手事件，别留下残余的手指
       cv.setPointerCapture(e.pointerId);
       this.pointers.set(e.pointerId, [px, py]);
       if (this.pointers.size === 2) {
@@ -429,6 +447,8 @@ export class Table {
         if (this.pointers.size < 2) {
           this.pinch = null;
           this.pan = this.pointers.size ? [...this.pointers.values()][0] : null;
+        } else {
+          this.pinch = this.pinchState(); // 三指变两指，换一对手指重新起算
         }
       } else {
         this.endDrag();
@@ -439,6 +459,20 @@ export class Table {
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    // iOS：不拦的话，从屏幕左边缘拖碎片会变成「返回上一页」，长按会弹出放大镜
+    cv.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+    // Safari 的触控板捏合走单独的 gesture 事件；手指捏合已经由上面处理了
+    let gesture = 1;
+    cv.addEventListener('gesturestart', (e) => {
+      e.preventDefault();
+      gesture = 1;
+    });
+    cv.addEventListener('gesturechange', (e) => {
+      e.preventDefault();
+      if (!this.puzzle || this.pointers.size) return;
+      this.zoomAt(...at(e), e.scale / gesture);
+      gesture = e.scale;
+    });
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (!this.puzzle) return;
@@ -474,6 +508,13 @@ export class Table {
     g.y = g.ty = wy + d.dy;
     d.moved = true;
     this.invalidate();
+  }
+
+  /** 放下手里的一切：碎片、平移、缩放。 */
+  letGo() {
+    this.endDrag();
+    this.pointers.clear();
+    this.pan = this.pinch = null;
   }
 
   endDrag() {
@@ -779,7 +820,8 @@ function drawCursor(ctx, x, y, { name, color }) {
   ctx.font = '600 12px "PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif';
   const w = ctx.measureText(name).width + 12;
   ctx.beginPath();
-  ctx.roundRect(11, 16, w, 20, 6);
+  if (ctx.roundRect) ctx.roundRect(11, 16, w, 20, 6);
+  else ctx.rect(11, 16, w, 20); // iOS 15 还没有 roundRect
   ctx.fill();
   ctx.fillStyle = '#14211f';
   ctx.textBaseline = 'middle';

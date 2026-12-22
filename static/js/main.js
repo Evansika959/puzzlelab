@@ -37,10 +37,11 @@ async function copyText(text) {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    const box = el('textarea', { value: text });
-    box.style.cssText = 'position:fixed;opacity:0';
+    const box = el('textarea', { value: text, readOnly: true }); // 只读，免得弹出键盘
+    box.style.cssText = 'position:fixed;top:0;opacity:0;font-size:16px';
     document.body.append(box);
     box.select();
+    box.setSelectionRange(0, text.length); // iOS 上只有 select() 不够
     const ok = document.execCommand('copy');
     box.remove();
     return ok;
@@ -76,11 +77,11 @@ function formatTime(seconds) {
 }
 
 let toastTimer;
-function toast(text) {
+function toast(text, ms = 2600) {
   $('toast').textContent = text;
   $('toast').classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), ms);
 }
 
 function showScreen(name) {
@@ -211,6 +212,7 @@ const creator = {
         $('swap').close();
       } else {
         history.pushState(null, '', `?room=${code}`);
+        this.picture = null; // 大图用完就放掉，手机内存紧
         enterRoom(code, readName('name', '房主'));
       }
     } catch (e) {
@@ -275,7 +277,31 @@ const table = new Table($('table'), {
   move: (g, x, y) => game.net?.send('move', { g, x, y }),
   drop: (g, x, y) => game.net?.send('drop', { g, x, y }),
   cursor: (x, y) => game.net?.send('cursor', { x, y }),
+  insets: measureInsets,
 });
+
+/**
+ * 按钮、刘海和结算卡片占掉的边距。直接量它们的实际位置，
+ * 这样横竖屏、刘海、iPad 分屏都由样式决定，这里不用分情况。
+ */
+function measureInsets() {
+  const gap = 12, W = $('table').clientWidth, H = $('table').clientHeight;
+  const top = document.querySelector('.top').getBoundingClientRect();
+  const inset = { top: top.bottom + gap, right: W - top.right, bottom: gap, left: top.left };
+
+  const tools = [...document.querySelectorAll('.tools button')].map((b) => b.getBoundingClientRect());
+  const first = tools[0], last = tools[tools.length - 1];
+  if (last.top > first.top) inset.right = W - first.left + gap; // 竖着排在右边
+  else inset.bottom = H - first.top + gap;
+
+  const card = $('finish');
+  if (!card.hidden) {
+    const right = card.offsetLeft + card.offsetWidth;
+    if (right < W * 0.6) inset.left = right + gap; // 横屏手机上卡片靠左
+    else inset.bottom = H - card.offsetTop + gap;
+  }
+  return inset;
+}
 
 const game = {
   net: null,
@@ -308,6 +334,10 @@ const game = {
     if (id !== this.loadId) return; // 等待期间又换了一张
     table.load(puzzle, img);
     this.loaded = v;
+    if (matchMedia('(pointer: coarse)').matches && table.pieceSize < 40 && !store.get('sessionStorage', 'zoom-hint')) {
+      store.set('sessionStorage', 'zoom-hint', '1');
+      toast('碎片太小？双指可以放大桌面', 4500);
+    }
     $('reference-img').src = image;
     const queued = this.pending;
     this.pending = null;
@@ -447,7 +477,7 @@ const game = {
     }));
     openShare(false);
     $('finish').hidden = false;
-    table.focusBoard($('finish').offsetHeight + 86); // 别让卡片挡住拼好的图
+    table.focusBoard(); // 别让卡片挡住拼好的图
   },
 };
 setInterval(() => game.tick(), 1000);
@@ -496,7 +526,14 @@ async function renderShare(code) {
       button.textContent = ok ? '已复制' : '请手动复制';
       setTimeout(() => { button.textContent = '复制'; }, 1600);
     };
-    return el('li', {}, el('div', {}, el('span', { textContent: label }), el('code', { textContent: url })), button);
+    const item = el('li', {}, el('div', {}, el('span', { textContent: label }), el('code', { textContent: url })), button);
+    if (navigator.share && !isLocal) {
+      // 手机上直接调出系统的分享面板，发微信、短信都行
+      const send = el('button', { type: 'button', textContent: '发送' });
+      send.onclick = () => navigator.share({ title: '一块儿拼', text: '来一起拼图', url }).catch(() => {});
+      button.before(send);
+    }
+    return item;
   }));
   $('share-hint').textContent = hint;
   $('share-hint').hidden = !hint;
@@ -506,10 +543,17 @@ async function renderShare(code) {
 
 const sound = {
   on: store.get('localStorage', 'muted') !== '1',
-  note(freq, delay = 0, length = 0.09, volume = 0.16) {
+  /** iOS 只允许在触摸时启动声音，切后台或来电后又会停掉，所以每次触摸都确认一下。 */
+  unlock() {
     if (!this.on) return;
-    this.ctx ??= new AudioContext();
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (!this.ctx) {
+      if (navigator.audioSession) navigator.audioSession.type = 'ambient'; // 不打断正在放的音乐
+      this.ctx = new AudioContext();
+    }
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  },
+  note(freq, delay = 0, length = 0.09, volume = 0.16) {
+    if (!this.on || this.ctx?.state !== 'running') return;
     const t = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator(), gain = this.ctx.createGain();
     osc.type = 'triangle';
@@ -583,7 +627,8 @@ toggle('tool-ghost', (on) => table.setGhost(on));
 toggle('tool-sound', (on) => {
   sound.on = on;
   store.set('localStorage', 'muted', on ? '0' : '1');
-  if (on) sound.snap();
+  sound.unlock();
+  setTimeout(() => sound.snap(), 80); // 等声音启动
 });
 $('tool-sound').setAttribute('aria-pressed', sound.on);
 $('tool-fit').addEventListener('click', () => table.fit());
@@ -597,7 +642,7 @@ $('tool-swap').addEventListener('click', openSwap);
 $('finish-again').addEventListener('click', openSwap);
 $('finish-close').addEventListener('click', () => {
   $('finish').hidden = true;
-  table.focusBoard(76);
+  table.focusBoard();
 });
 $('swap-close').addEventListener('click', () => $('swap').close());
 $('share-toggle').addEventListener('click', () => openShare($('share').hidden));
@@ -605,6 +650,20 @@ $('table').addEventListener('pointerdown', () => {
   if (game.onlineCount >= game.max) openShare(false);
 });
 addEventListener('popstate', () => location.reload());
+
+for (const type of ['pointerup', 'touchend', 'keydown']) {
+  addEventListener(type, () => sound.unlock(), { capture: true, passive: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) table.letGo(); // 切走时把碎片放下，别让对方干等
+  else game.net?.wake();
+});
+addEventListener('pageshow', (e) => { if (e.persisted) game.net?.wake(); });
+addEventListener('online', () => game.net?.wake());
+// 牌桌上双指捏在按钮上时，别把整个网页放大
+document.addEventListener('gesturestart', (e) => {
+  if (document.body.dataset.screen === 'game') e.preventDefault();
+});
 
 // ---------------------------------------------------------------- 入口
 

@@ -1,0 +1,20 @@
+{
+  "name": "一块儿拼",
+  "short_name": "一块儿拼",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#2f5551",
+  "theme_color": "#2f5551",
+  "icons": [
+    {
+      "src": "icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

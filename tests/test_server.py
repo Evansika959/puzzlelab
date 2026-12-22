@@ -200,7 +200,8 @@ class ServerTest(AsyncHTTPTestCase):
         for raw in ("", "[]", "null", "{}", '{"t":"move","v":1,"g":"x"}', '{"t":"grab","v":1,"g":null}',
                     '{"t":"move","v":1,"g":0,"x":NaN,"y":Infinity}', '{"t":"drop","v":1,"g":1e999}'):
             await a.write_message(raw)
-        await self.say(a, "ping")
+        await a.write_message('{"t":"ping"}')
+        await self.recv(a, "pong")
         await self.say(a, "grab", g=0)
         await self.recv(b, "grab")
 

@@ -38,6 +38,7 @@ COLORS = ["#ff6f59", "#4cc9f0", "#c77dff", "#80ed99", "#ff9f1c", "#f15bb5", "#a3
 # Windows 注册表可能把 .js 标成 text/plain，那样浏览器会拒绝加载 ES 模块
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 class Player:
@@ -378,6 +379,8 @@ class GameSocket(tornado.websocket.WebSocketHandler):
         try:
             msg = json.loads(raw)
             kind = msg["t"]
+            if kind == "ping":
+                return self.send({"t": "pong"})
             if msg.get("v") != room.version:
                 return  # 换图之前发出的迟到消息
             x, y = float(msg.get("x", 0)), float(msg.get("y", 0))
